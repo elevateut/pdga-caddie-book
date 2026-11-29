@@ -44,3 +44,7 @@ scorecard-*.html
 .env
 .env.*
 !.env.example
+
+# Local-only example assets: symlinks into a private repo (licensed fonts, course photos). Never commit.
+examples/*/fonts
+examples/*/images
