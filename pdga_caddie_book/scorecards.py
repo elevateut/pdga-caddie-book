@@ -42,6 +42,24 @@ def _span_date(pool: dict, day_index: int) -> str:
     return " &amp; ".join(d.get("date", "") for d in _day_span(pool, day_index))
 
 
+def _notices(event: Event, pool_key: str, day_index: int) -> list[dict]:
+    """scorecards.notices in event.yaml: urgent messages printed on the cards.
+
+    Each notice has `front` (one short line in the card header) and/or `back` (a boxed
+    block above the hole notes). Optional `days` (day labels, e.g. ["Day 1"]) and `pools`
+    (pool keys) limit where it prints; a card spanning several days matches if any does.
+    """
+    labels = {d.get("label") for d in _day_span(event.pools[pool_key], day_index)}
+    out = []
+    for n in (event.raw.get("scorecards") or {}).get("notices") or []:
+        if n.get("pools") and pool_key not in n["pools"]:
+            continue
+        if n.get("days") and not labels & set(n["days"]):
+            continue
+        out.append(n)
+    return out
+
+
 def _card_logo(event: Event) -> str | None:
     """scorecards.logo in event.yaml: true for brand.primary_logo, or a path. Off by default."""
     logo = (event.raw.get("scorecards") or {}).get("logo")
@@ -84,11 +102,14 @@ def _single_card(event: Event, pool_key: str, day_index: int) -> str:
     em = event.event_meta
     title = f'{em.get("name", "Tournament")} &mdash; {pool.get("name", pool_key)}'
     meta = f'{_span_label(pool, day_index)} &bull; {_span_date(pool, day_index)} &bull; {nholes}h &bull; Par {total_par} &bull; {total_len:,}ft'
+    fronts = [n["front"] for n in _notices(event, pool_key, day_index) if n.get("front")]
+    notice_html = f'<div class="card-notice">{" &bull; ".join(fronts)}</div>' if fronts else ""
 
     return f"""<div class="card">
   <div class="card-header">
     <div class="card-title">{title}</div>
     <div class="card-meta">{meta}</div>
+    {notice_html}
   </div>
   <table>
     <tr>
@@ -118,6 +139,10 @@ def _notes_card(event: Event, pool_key: str, day_index: int) -> str:
 
     holes = event.hole_rows(layout["LayoutID"])
 
+    backs = "".join(
+        f'<div class="notice-box">{n["back"]}</div>'
+        for n in _notices(event, pool_key, day_index) if n.get("back")
+    )
     rows = "\n".join(
         f'<div class="note-row"><span class="note-hole">{h.get("Label", o)}</span>'
         f'<span class="note-text">{h.get("Notes", "")}</span></div>'
@@ -138,7 +163,7 @@ def _notes_card(event: Event, pool_key: str, day_index: int) -> str:
     <div class="card-title">{title}</div>
     <div class="card-meta">{meta}</div>
   </div>
-  <div class="notes-columns">{rows}</div>
+  <div class="notes-columns">{backs}{rows}</div>
 </div>"""
 
 
@@ -180,6 +205,8 @@ def _full_page(event: Event, pool_key: str, day_index: int) -> str:
     .card-header {{ display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; border-bottom: 2px solid {pc["bg"]}; padding-bottom: 2px; }}
     .card-title {{ font-size: 11px; font-weight: 900; text-transform: uppercase; color: {pc["bg"]}; letter-spacing: 0.02em; white-space: nowrap; }}
     .card-meta {{ font-size: 8px; color: #777; white-space: nowrap; }}
+    .card-notice {{ margin-left: auto; font-size: 8.5px; font-weight: 900; color: #000; white-space: nowrap; text-transform: uppercase; }}
+    .notice-box {{ column-span: all; border: 2px solid #000; padding: 3px 5px; margin-bottom: 4px; font-size: 1.05em; line-height: 1.3; color: #000; }}
     table {{ width: 100%; border-collapse: collapse; flex: 1; table-layout: fixed; }}
     th, td {{ border: 1px solid #bbb; text-align: center; vertical-align: middle; }}
     .label-col {{ width: 160px; min-width: 160px; background: {pc["bg"]}; color: #fff; font-weight: 700; font-size: 6px; letter-spacing: 0.06em; text-transform: uppercase; padding: 1px 2px; border-color: {pc["bg"]}; }}
