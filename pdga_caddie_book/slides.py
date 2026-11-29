@@ -791,4 +791,5 @@ def custom(event: Event, pool_key: str, slide_id: str) -> str:
     cs = (event.raw.get("custom_slides") or {}).get(slide_id) or {}
     bg = cs.get("background", th["bg"])
     html = cs.get("html", "")
-    return _section(html, bg)
+    # `id:` names the slide so `contents` items (or any link) can target it as #/<id>.
+    return _section(html, bg, sid=cs.get("id"))

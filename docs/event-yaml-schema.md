@@ -317,6 +317,9 @@ custom_slides:
 
 Keys are arbitrary slide IDs (alphanumeric/underscore). `after` names a built-in slide ID to follow. If `after` isn't matched, the slide is appended at the end.
 
+Optional `id` sets the slide's anchor (`id: course-map` makes `#/course-map` jump to it), so a
+`contents` item can target a custom slide.
+
 ## `contents` — Table of contents
 
 A tap-anywhere index, normally slide 2. Each row is a link to a named slide, sized for a thumb
