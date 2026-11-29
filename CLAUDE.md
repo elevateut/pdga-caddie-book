@@ -22,6 +22,7 @@ PDGA Tournament Manager → pdga.fetch_layouts(id) → layouts.json
                                           event.yaml + layouts.json
                                                      ↓
                               builder.build_event(...) → pool-{X}-slides.html
+                              og.build_event(...) → images/og-pool-{x}.jpg (share image per pool)
                               scorecards.build_event(...) → scorecard-{pool}-day{N}.html
                               guide_builder.build_event_guides(...) → spectator-guide.html
                                                      ↓
@@ -38,6 +39,26 @@ Key modules:
 - `pdga_caddie_book/builder.py` — caddie book orchestrator, default slide order + custom slide injection
 - `pdga_caddie_book/scorecards.py` — printable duplex scorecards w/ rotated single-column back
 - `pdga_caddie_book/pdf.py` — Playwright wrapper
+- `pdga_caddie_book/og.py` — share images (og:image, 1200x630) from each pool's cover, via Playwright; `build` warns when one is missing. Every deployed book ships one
+
+## Themes
+
+`event.yaml` takes `theme:` (a name, a token map, or both). `default` is the original
+light deck; `sunset` is the Wunderfall 26 dark brand. Builders read `event.theme` and
+must never hardcode a colour again — every literal in `slides.py` was replaced with a
+token, and the Wunderment reference output is the regression test: changing a theme
+must leave `examples/wunderment-26` byte-identical.
+
+`_panel(th, pc)` returns (fill, heading colour, body colour). A light theme tints the
+card with the pool colour and keeps the page text colours; a dark theme sets `panel`
+and `on_panel` and both text roles collapse onto it. Do not reach for `pc["light"]`
+directly in a builder.
+
+Two fills need distinct text tokens and are easy to confuse: `callout` (the orange
+alert on the parking slide, white text) and `gold` (the rules callout, dark text via
+`on_gold`). Getting these backwards produces cream-on-gold, which is unreadable.
+
+**No informational text below 15px.** The deck is read on a phone, outdoors.
 
 ## Hard-won gotchas (do not re-litigate)
 
@@ -50,6 +71,15 @@ Key modules:
 **The scorecard back has no header.** User removed it. Don't add it back.
 
 **Cuts must align between front and back.** Both sides are 3 horizontal strips stacked top-to-bottom; the dashed cut lines on the front match the strip boundaries on the back. The rotation happens INSIDE each strip (just the notes content), not on the whole back page.
+
+**Phones are a swipe deck, not reveal's scroll view.** reveal 5 switches any viewport under
+435px (every phone) to its scroll view: all slides stacked into one snapping page. Each slide
+here scrolls on its own (`overflow-y: auto`), so phones got a scroller inside a scroller and
+pages stuck mid-drag (found Sep 2026: 4 of 12 touch drags went nowhere on the live Wunderfall
+book). `shell.py` sets `scrollActivationWidth: null` and gives slides `touch-action: pan-y
+pinch-zoom`. Test phone behaviour with Playwright `isMobile`/`hasTouch` and CDP touch
+gestures (`Input.synthesizeScrollGesture`, `Input.dispatchTouchEvent`); a desktop-width check
+never sees scroll view.
 
 **Playwright PDF wait.** `pdf.py` calls `page.wait_for_function("=> data-fit-done === '1'")` after navigating so the auto-fit JS settles before the PDF is captured. Removing or shortcutting this WILL ship 5px font output.
 

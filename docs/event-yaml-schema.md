@@ -12,6 +12,7 @@ brand: { ... }            # Logos + typography
 deploy: { ... }           # Hosting URLs + OG image patterns
 pools: { A: { ... }, B: { ... }, ... }  # Pool definitions (caddie books)
 hole_overrides: { ... }   # Per-hole text/par/length overrides
+contents: { ... }         # Tap-anywhere table of contents (slide 2)
 images: { ... }           # Hole image resolution rules
 schedule: [ ... ]         # Multi-day event schedule
 parking: { ... }
@@ -41,6 +42,49 @@ event:
   description: "Player-facing description, used in <meta description>"
 ```
 
+## `images.per_hole`
+
+One image for a hole, whatever pool is reading. The default pattern can only name a
+numeric hole, so a letter hole (`10A`) needs this or it renders as "No map available".
+
+```yaml
+images:
+  per_hole:
+    "10A": hole_10A.jpg
+```
+
+Precedence: `per_layout`, then `per_pool`, then `per_hole`, then the pattern.
+
+## `theme`
+
+Colour and type for the whole deck. Slide structure does not change, so an event
+switches look with one line.
+
+```yaml
+theme: sunset          # a built-in name
+```
+
+```yaml
+theme:                 # a name plus your own overrides
+  name: sunset
+  gold: "#ffcc44"
+```
+
+Built-in names: `default` (light deck, dark text) and `sunset` (dark ground with
+painted bands on the cover and day intros, built for Wunderfall 26).
+
+Tokens, all optional: `bg`, `ink`, `body`, `muted`, `hairline`, `gold`, `on_gold`,
+`callout`, `on_callout`, `on_callout_muted`, `on_pool`, `on_pool_muted`, `on_ink`,
+`panel`, `on_panel`, `link`, `cover_sub`, `gradient`, `scenery`.
+
+`panel` is the card fill; leave it empty and cards use a pale tint of the pool
+colour, which is what a light deck wants. `scenery: true` draws the sunset bands,
+sun disc, ridges, pine strip and grain behind the cover, the day intros and the
+back cover.
+
+**Readability floor:** no informational text renders below 15px. These decks are
+read on a phone, outdoors, at arm's length.
+
 ## `brand` — Logos and typography
 
 ```yaml
@@ -66,6 +110,10 @@ deploy:
   # {pool} is replaced with the lowercase pool key (a, b, c, ...)
   og_image_pattern: "images/og-pool-{pool}.jpg"
 ```
+
+Set both. `pdga-caddie-book og` renders the files `og_image_pattern` names (1200x630, from each pool's
+cover slide) into the event directory, so they deploy with the other images. `build` prints a `WARN` when
+`url_base` or `og_image_pattern` is missing, or when a pool's share image does not exist yet.
 
 ## `pools` — Pool definitions
 
@@ -187,8 +235,12 @@ ed_welcome:
   photo: images/scott.jpg
   headline: "Disc Golf People Building Disc Golf Things"
   paragraphs:
-    - "Single page only — multiple paragraphs OK."
+    - "One page, multiple paragraphs OK."
 ```
+
+Either note can span slides with `pages:` (each a `title` + `paragraphs`), and the
+signature lands on the last one. For the ED note, `pages:` replaces `headline` and
+`paragraphs`.
 
 ## `rules`
 
@@ -265,11 +317,32 @@ custom_slides:
 
 Keys are arbitrary slide IDs (alphanumeric/underscore). `after` names a built-in slide ID to follow. If `after` isn't matched, the slide is appended at the end.
 
+Optional `id` sets the slide's anchor (`id: course-map` makes `#/course-map` jump to it), so a
+`contents` item can target a custom slide.
+
+## `contents` — Table of contents
+
+A tap-anywhere index, normally slide 2. Each row is a link to a named slide, sized for a thumb
+(62px minimum) rather than a mouse. Leave the key out and the slide is skipped.
+
+```yaml
+contents:
+  title: "Contents"          # optional, defaults to "Contents"
+  items:
+    - { label: "Course notes", target: "rules",  note: "OB, mandos, hazards" }
+    - { label: "Day 1",        target: "day-1",  note: "Saturday, September 26" }
+    - { label: "Pool B only",  target: "pools",  pool: "B" }   # optional: show for one pool
+```
+
+`target` is a slide id. The built-in ids are `contents`, `schedule`, `parking`, `camping`, `pools`,
+`ed-welcome`, `rules`, `special-thanks`, and `day-1`, `day-2`, ... for each round intro. reveal's
+hash router resolves `#/<id>`, so any slide can link to any other the same way.
+
 ## `slide_order` — Override default order
 
 If you skip this, the default is:
 ```
-cover, schedule, parking, camping, pools, td_welcome, ed_welcome,
+cover, contents, schedule, parking, camping, pools, td_welcome, ed_welcome,
 sponsors, rules, days_and_holes, special_thanks, back_cover
 ```
 

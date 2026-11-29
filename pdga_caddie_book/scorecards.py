@@ -20,10 +20,39 @@ from .config import Event, load_event
 STRIPE_FALLBACK = "#f7f7f7"
 
 
+def _day_span(pool: dict, day_index: int) -> list[dict]:
+    """This day plus the days after it that repeat its layout (same_as_previous).
+
+    One card covers the whole span, so its header names every day it is played.
+    """
+    days = pool.get("days") or []
+    span = [days[day_index]]
+    for d in days[day_index + 1:]:
+        if not d.get("same_as_previous"):
+            break
+        span.append(d)
+    return span
+
+
+def _span_label(pool: dict, day_index: int) -> str:
+    return " &amp; ".join(d.get("label", "") for d in _day_span(pool, day_index))
+
+
+def _span_date(pool: dict, day_index: int) -> str:
+    return " &amp; ".join(d.get("date", "") for d in _day_span(pool, day_index))
+
+
+def _card_logo(event: Event) -> str | None:
+    """scorecards.logo in event.yaml: true for brand.primary_logo, or a path. Off by default."""
+    logo = (event.raw.get("scorecards") or {}).get("logo")
+    if logo is True:
+        logo = (event.raw.get("brand") or {}).get("primary_logo")
+    return event.asset(logo) if isinstance(logo, str) else None
+
+
 def _single_card(event: Event, pool_key: str, day_index: int) -> str:
     pool = event.pools[pool_key]
     pc = event.pool_color(pool_key)
-    day = pool["days"][day_index]
     layout = event.layout_for_day(pool_key, day_index)
     if not layout:
         return ""
@@ -45,9 +74,16 @@ def _single_card(event: Event, pool_key: str, day_index: int) -> str:
         score_cells = "".join('<td class="score-cell"></td>' for _ in holes)
         player_rows += f'<tr class="player-row"><td class="name-cell"></td>{score_cells}<td class="score-cell total-score"></td></tr>\n'
 
+    logo = _card_logo(event)
+    # logo_fit: cover fills the whole cell edge to edge (for art cropped to the cell's shape);
+    # the default fits the logo inside it.
+    cover = (event.raw.get("scorecards") or {}).get("logo_fit") == "cover"
+    logo_html = f'<img class="card-logo{" cover" if cover else ""}" src="{logo}" alt="">' if logo else ""
+    label_cls = "label-col has-cover" if logo and cover else "label-col"
+
     em = event.event_meta
     title = f'{em.get("name", "Tournament")} &mdash; {pool.get("name", pool_key)}'
-    meta = f'{day.get("label", "")} &bull; {day.get("date", "")} &bull; {nholes}h &bull; Par {total_par} &bull; {total_len:,}ft'
+    meta = f'{_span_label(pool, day_index)} &bull; {_span_date(pool, day_index)} &bull; {nholes}h &bull; Par {total_par} &bull; {total_len:,}ft'
 
     return f"""<div class="card">
   <div class="card-header">
@@ -56,7 +92,7 @@ def _single_card(event: Event, pool_key: str, day_index: int) -> str:
   </div>
   <table>
     <tr>
-      <th class="label-col" rowspan="4"></th>
+      <th class="{label_cls}" rowspan="4">{logo_html}</th>
       {hole_num_cells}
       <th class="total-header" rowspan="4">Tot</th>
     </tr>
@@ -76,7 +112,6 @@ def _single_card(event: Event, pool_key: str, day_index: int) -> str:
 def _notes_card(event: Event, pool_key: str, day_index: int) -> str:
     pool = event.pools[pool_key]
     pc = event.pool_color(pool_key)
-    day = pool["days"][day_index]
     layout = event.layout_for_day(pool_key, day_index)
     if not layout:
         return ""
@@ -96,7 +131,7 @@ def _notes_card(event: Event, pool_key: str, day_index: int) -> str:
     creek_text = "OB"
     if creek_item:
         creek_text = (creek_item.get("text_by_pool") or {}).get(pool_key) or creek_item.get("text", "OB")
-    meta = f'{day.get("label", "")} &bull; Hole Notes &bull; Creek = {creek_text} &bull; Roads = OB'
+    meta = f'{_span_label(pool, day_index)} &bull; Hole Notes &bull; Creek = {creek_text} &bull; Roads = OB'
 
     return f"""<div class="card notes-card">
   <div class="card-header">
@@ -118,9 +153,9 @@ def _full_page(event: Event, pool_key: str, day_index: int) -> str:
     back = notes + "\n" + notes + "\n" + notes
 
     pool = event.pools[pool_key]
-    day = pool["days"][day_index]
     em = event.event_meta
-    title = f'{em.get("name", "Tournament")} — {pool.get("name", pool_key)} {day.get("label", "")} Scorecard'
+    title = f'{em.get("name", "Tournament")} — {pool.get("name", pool_key)} {_span_label(pool, day_index).replace("&amp;", "&")} Scorecard'
+    ink_css = INK_SAVER_CSS if (event.raw.get("scorecards") or {}).get("ink_saver") else ""
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -150,12 +185,15 @@ def _full_page(event: Event, pool_key: str, day_index: int) -> str:
     .label-col {{ width: 160px; min-width: 160px; background: {pc["bg"]}; color: #fff; font-weight: 700; font-size: 6px; letter-spacing: 0.06em; text-transform: uppercase; padding: 1px 2px; border-color: {pc["bg"]}; }}
     .hole-col {{ background: {pc["bg"]}; color: #fff; font-weight: 900; font-size: 9px; padding: 2px 0; border-color: {pc["bg"]}; height: 18px; }}
     .info-row td, .info-row th {{ height: 14px; }}
-    .dist-row td, .dist-row th {{ height: 16px; }}
+    .dist-row td, .dist-row th {{ height: 18px; }}
     .info-cell {{ padding: 1px 0; font-size: 8px; background: {light}; }}
     .tee-cell {{ font-size: 7px; font-weight: 600; color: #555; text-transform: uppercase; }}
     .target-cell {{ font-size: 8px; font-weight: 700; color: {pc["bg"]}; text-transform: uppercase; }}
     .par-cell {{ font-weight: 800; color: {pc["bg"]}; font-size: 9px; }}
-    .dist-cell {{ font-size: 7px; color: #666; }}
+    .dist-cell {{ font-size: 10px; font-weight: 700; color: #333; }}
+    .card-logo {{ display: block; height: 54px; width: auto; margin: 0 auto; }}
+    .label-col.has-cover {{ padding: 0; position: relative; }}
+    .card-logo.cover {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }}
     .name-header {{ width: 160px; min-width: 160px; background: {pc["bg"]}; color: #fff; font-weight: 700; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 6px; border-color: {pc["bg"]}; text-align: left; }}
     .name-cell {{ width: 160px; min-width: 160px; text-align: left; padding: 2px 6px; font-size: 12px; }}
     .total-header {{ background: {pc["bg"]}; color: #fff; font-weight: 700; font-size: 7px; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 1px; border-color: {pc["bg"]}; width: 28px; min-width: 28px; }}
@@ -213,6 +251,7 @@ def _full_page(event: Event, pool_key: str, day_index: int) -> str:
        and the visual rhythm of the strip is consistent. */
     .back-page .notes-card .note-row:last-child {{ border-bottom: none; }}
     @media print {{ body {{ margin: 0; }} .page {{ max-width: none; }} }}
+{ink_css}
   </style>
 </head>
 <body>
@@ -274,6 +313,20 @@ def _full_page(event: Event, pool_key: str, day_index: int) -> str:
 </html>"""
 
 
+# scorecards.ink_saver in event.yaml: black text on white for a greyscale printer.
+# No filled cells, thin grey rules, one black rule between the hole info and the scores.
+INK_SAVER_CSS = """
+    .card-header { border-bottom: 1px solid #000; }
+    .card-title, .target-cell, .par-cell, .dist-cell, .total-info, .note-hole { color: #000; }
+    .label-col, .hole-col, .name-header, .total-header { background: #fff; color: #000; border-color: #bbb; }
+    .hole-col { font-size: 10px; }
+    .info-cell, .total-info, .total-score, .score-cell, .name-cell,
+    .player-row:nth-child(even) .score-cell, .player-row:nth-child(even) .name-cell,
+    .player-row:nth-child(even) .total-score { background: #fff; }
+    .dist-row td, .dist-row th { border-bottom: 1.5px solid #000; }
+"""
+
+
 def _derive_stripe(light: str) -> str:
     """Approximate a paler stripe color from the pool light bg.
 
@@ -307,11 +360,15 @@ def build_event(
     for key, pool in event.pools.items():
         if pool_filter and key not in pool_filter:
             continue
+        # A day that repeats the previous day's layout gets no card of its own: the
+        # earlier card covers it, and its header names both days (see _day_span).
         for i, day in enumerate(pool.get("days") or []):
             if day.get("same_as_previous"):
                 continue
             html = _full_page(event, key, i)
-            fname = f"scorecard-{key.lower()}-day{i + 1}.html"
+            n = len(_day_span(pool, i))
+            days_part = f"day{i + 1}" if n == 1 else f"day{i + 1}-{i + n}"
+            fname = f"scorecard-{key.lower()}-{days_part}.html"
             out_path = os.path.join(output_dir, fname)
             with open(out_path, "w", encoding="utf-8") as f:
                 f.write(html)

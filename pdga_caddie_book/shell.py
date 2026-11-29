@@ -52,6 +52,41 @@ def render_guide(event: Event, guide_key: str, slides_html: str) -> str:
     return _render_shell(event, gc, title, description, social_desc, og_image, og_url, slides_html)
 
 
+def _analytics_html(event: Event) -> str:
+    """Optional Google Analytics 4: `analytics: {ga4_id: G-XXXX}` in event.yaml.
+
+    Sends a page_view on load, then a `slide_view` event per slide (reveal's hash changes are not
+    page views), and `video_play` / `video_complete` for any <video> with a data-title."""
+    ga = ((event.raw.get("analytics") or {}).get("ga4_id") or "").strip()
+    if not ga:
+        return ""
+    name = (event.event_meta.get("name") or "").replace("\\", "").replace("'", "")
+    return (
+        f'<script async src="https://www.googletagmanager.com/gtag/js?id={ga}"></script>\n'
+        "<script>\n"
+        "window.dataLayer = window.dataLayer || [];\n"
+        "function gtag(){dataLayer.push(arguments);}\n"
+        "gtag('js', new Date());\n"
+        f"gtag('config', '{ga}', {{ caddie_book: '{name}' }});\n"
+        "(function () {\n"
+        "  var last = null;\n"
+        "  function sv(e) {\n"
+        "    var s = e && e.currentSlide; if (!s) return;\n"
+        "    var id = s.id || ('slide-' + e.indexh + (e.indexv ? '-' + e.indexv : ''));\n"
+        "    if (id === last) return; last = id;\n"
+        f"    gtag('event', 'slide_view', {{ slide_id: id, slide_index: e.indexh, caddie_book: '{name}' }});\n"
+        "  }\n"
+        "  Reveal.on('ready', sv); Reveal.on('slidechanged', sv);\n"
+        "  document.querySelectorAll('video[data-title]').forEach(function (v) {\n"
+        "    var t = v.getAttribute('data-title'), played = false;\n"
+        f"    v.addEventListener('play', function () {{ if (!played) {{ played = true; gtag('event', 'video_play', {{ video_title: t, caddie_book: '{name}' }}); }} }});\n"
+        f"    v.addEventListener('ended', function () {{ gtag('event', 'video_complete', {{ video_title: t, caddie_book: '{name}' }}); }});\n"
+        "  });\n"
+        "})();\n"
+        "</script>"
+    )
+
+
 def render(event: Event, pool_key: str, slides_html: str) -> str:
     pc = event.pool_color(pool_key)
     em = event.event_meta
@@ -121,12 +156,21 @@ def _render_shell(
       overflow-y: auto;
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
+      /* reveal sets touch-action: pinch-zoom on .reveal, which forbids panning. Let a
+         slide pan vertically so a long one scrolls; horizontal drags still reach reveal's
+         swipe handler because pan-x stays disallowed. */
+      touch-action: pan-y pinch-zoom;
+      overscroll-behavior: contain;
     }}
     .reveal .slides p {{ line-height: 1.45; }}
     .reveal .progress {{ color: {color["accent"]}; height: 4px; }}
     .reveal .controls {{ color: {color["accent"]}; bottom: 4px !important; right: 4px !important; }}
     .reveal .controls button {{ width: 32px; height: 32px; }}
     .reveal p {{ margin: 0; }}
+    /* reveal's themes style <img> with a 15px margin, a 4px border and a shadow. This
+       generator positions and sizes every image itself, so that default silently shifts
+       art (it pushed the cover/day-intro medallion 19px off its sun disc). Reset it. */
+    .reveal img {{ margin: 0; border: 0; background: none; box-shadow: none; }}
     .reveal .slides section::-webkit-scrollbar {{ display: none; }}
     .reveal .slides section {{ scrollbar-width: none; }}
   </style>
@@ -151,12 +195,18 @@ def _render_shell(
       margin: 0,
       minScale: 1,
       maxScale: 1,
+      // reveal 5 switches any viewport under 435px (every phone) to its scroll view, which
+      // stacks the slides into one long snapping page. Each slide here already scrolls on
+      // its own, so phones got a scroller inside a scroller and pages stuck mid-swipe.
+      // Keep the swipe deck the slides are designed for.
+      scrollActivationWidth: null,
     }});
     window.addEventListener('resize', () => {{
       Reveal.configure({{ width: window.innerWidth, height: window.innerHeight }});
       Reveal.layout();
     }});
   </script>
+  {_analytics_html(event)}
   <script defer src="/_vercel/insights/script.js"></script>
   <script defer src="/_vercel/speed-insights/script.js"></script>
 </body>
